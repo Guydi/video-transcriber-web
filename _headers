@@ -1,0 +1,16 @@
+# Netlify headers.
+# Cross-origin isolation lets the CPU fallback (WASM) use several threads, which
+# makes it a few times faster. "credentialless" keeps the model download from
+# Hugging Face working. Browsers that don't support it simply run single-threaded.
+/*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: credentialless
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+
+/*.wasm
+  Content-Type: application/wasm
+  Cache-Control: public, max-age=604800
+
+/vendor/*
+  Cache-Control: public, max-age=604800

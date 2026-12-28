@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>מתמלל וידאו · AI בדקנט</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="w">
+    <span class="wordmark" id="wordmark"></span>
+    <img id="logo" alt="" hidden>
+    <span class="device" id="device-line" aria-live="polite"></span>
+  </div>
+</header>
+
+<main>
+  <h1 class="page-title" id="app-name"></h1>
+  <p class="page-sub" id="app-sub"></p>
+
+  <div class="notice" id="privacy">
+    <strong>הקבצים נשארים במחשב.</strong> התמלול מתבצע בתוך הדפדפן ושום קובץ לא נשלח לשרת.
+    החיבור לאינטרנט משמש רק להורדת מודל התמלול, פעם אחת, בשימוש הראשון.
+  </div>
+  <div class="notice warn" id="cap-warning" hidden></div>
+
+  <section aria-labelledby="settings-title">
+    <h2 class="section-title" id="settings-title">הגדרות לקבצים חדשים</h2>
+    <p class="hint" style="margin:-8px 0 20px">כל קובץ שמוסיפים מקבל את ההגדרות האלו. אפשר לשנות אותן לכל קובץ בנפרד דרך "עריכה".</p>
+    <div class="fields" id="defaults"></div>
+    <div class="notice warn apply-notice" id="apply-notice" hidden>
+      <span id="apply-text"></span>
+      <button class="btn mini" id="apply-btn" type="button">החלה עליהם</button>
+    </div>
+  </section>
+
+  <section aria-labelledby="queue-title">
+    <h2 class="section-title" id="queue-title">תור תמלול</h2>
+    <div class="toolbar">
+      <button class="btn" id="start-btn" type="button" disabled>התחלת התמלול</button>
+      <button class="btn l" id="add-btn" type="button">הוספת קבצים</button>
+      <button class="btn l danger" id="stop-btn" type="button" disabled>עצירה</button>
+      <input type="file" id="file-input" multiple hidden
+        accept="video/*,audio/*,.mkv,.mov,.mp4,.m4v,.webm,.avi,.wmv,.flv,.mpg,.mpeg,.ts,.mp3,.wav,.m4a,.aac,.ogg,.opus,.flac,.wma">
+    </div>
+    <div class="drop" id="drop" role="button" tabindex="0">
+      <div><strong>גררו לכאן קבצי וידאו או אודיו</strong>או לחצו כאן כדי לבחור קבצים</div>
+    </div>
+    <div class="queue" id="queue-list"></div>
+  </section>
+
+  <section class="bench" id="bench" hidden aria-labelledby="bench-title">
+    <h2 class="section-title" id="bench-title">מדידת זמנים</h2>
+    <p class="hint">כל קובץ שמתומלל נרשם כאן. בסיום, לחצו "שמירת bench.json" ושלחו את הקובץ.</p>
+    <div class="toolbar" style="margin-top:12px">
+      <button class="btn l mini" id="bench-save" type="button">שמירת bench.json</button>
+    </div>
+    <pre id="bench-log"></pre>
+  </section>
+</main>
+
+<footer>
+  <span id="credit"></span>
+  <span><a id="help-link" hidden></a> <span id="version"></span></span>
+</footer>
+<div class="toast" id="toast" role="status"></div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
