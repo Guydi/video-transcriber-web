@@ -7,7 +7,7 @@ import { FORMATS, buildOutput, splitSegment } from './outputs.js';
 import { extractAudio } from './audio.js';
 import { Engine, detectDevice, dtypeFor, sizeFor } from './engine.js';
 
-const VERSION = '2.0.1';
+const VERSION = '2.0.2';
 const params = new URLSearchParams(location.search);
 const BENCH = params.get('bench') === '1';
 const CAN_PICK_DIR = 'showDirectoryPicker' in window;
@@ -351,14 +351,14 @@ async function transcribeItem(item) {
       // Files start one after another, so the running total is low at first: use the known size
       const mb = Math.round(ev.loaded / 1048576), tot = Math.max(Math.round(ev.total / 1048576), sizeFor(model, cap));
       setBar(item, '', Math.min(99, Math.round(mb / tot * 100)));
-      setDetail(item, `הורדה חד-פעמית של המודל: <span class="t">${mb.toLocaleString()} / ${tot.toLocaleString()} MB</span>. בפעמים הבאות הוא ייטען מהמחשב.`);
+      setDetail(item, `הורדה חד-פעמית של המודל בגרסה ל${cap.device === 'webgpu' ? 'כרטיס המסך' : 'מעבד'}: <span class="t">${mb.toLocaleString()} / ${tot.toLocaleString()} MB</span>. בפעמים הבאות הוא ייטען מהמחשב.`);
     });
     if (item.state !== 'loading') return;
     Object.assign(bench, { model: model.repo, device: cap.device, dtype: dtypeFor(model, cap), modelLoadSeconds: +(load.seconds || 0).toFixed(1), modelAlreadyLoaded: !!load.cached });
 
     // 3. Transcription
     item.state = 'running'; setState(item, 'running', 'מתמלל'); setBar(item, '', 0);
-    setDetail(item, 'מתמלל... הקטע הראשון לוקח קצת יותר זמן.');
+    setDetail(item, load.cached ? 'מתמלל...' : 'מתמלל... הקטע הראשון לוקח קצת יותר זמן.');
     const tStart = performance.now();
     const res = await engine.transcribe(item.id, audio.pcm, s.lang === 'he' ? 'hebrew' : 'english', s.filter, msg => {
       if (item.state !== 'running' || msg.type !== 'progress') return;
