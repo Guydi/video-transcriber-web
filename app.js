@@ -7,7 +7,7 @@ import { FORMATS, buildOutput, splitSegment } from './outputs.js';
 import { extractAudio } from './audio.js';
 import { Engine, detectDevice, dtypeFor, sizeFor } from './engine.js';
 
-const VERSION = '2.0.2';
+const VERSION = '2.0.3';
 const params = new URLSearchParams(location.search);
 const BENCH = params.get('bench') === '1';
 const CAN_PICK_DIR = 'showDirectoryPicker' in window;
@@ -62,12 +62,25 @@ function deviceText(c, threads = cpuThreads()) {
 function noGpuText(reason) {
   if (reason === 'forced') return 'זה נבחר בכתובת הדף. כדי לחזור למצב הרגיל, מחקו ממנה את device=wasm.';
   if (reason === 'no-webgpu') return 'הדפדפן הזה לא תומך בעבודה עם כרטיס המסך. פתחו את הכלי ב-Chrome או ב-Edge מעודכנים.';
-  const br = /Edg\//.test(navigator.userAgent) ? 'edge' : 'chrome';
-  const url = p => `<bdi dir="ltr">${br}://${p}</bdi>`;
-  return 'הדפדפן תומך בכרטיס המסך, אבל לא קיבל אליו גישה. ' +
-    `העתיקו לשורת הכתובת ${url('settings/system')}, הפעילו את האצת הגרפיקה (graphics acceleration) והפעילו את הדפדפן מחדש. ` +
-    `אם היא כבר פעילה, עדכנו את מנהל ההתקן של כרטיס המסך, או בדקו מה כתוב ליד WebGPU בכתובת ${url('gpu')}.`;
+  const edge = /Edg\//.test(navigator.userAgent), br = edge ? 'edge' : 'chrome';
+  // Pages can't link to chrome:// or edge:// addresses, so offer to copy them
+  const addr = p => `<bdi dir="ltr">${br}://${p}</bdi>`;
+  const toggle = edge ? 'את האפשרות של האצת הגרפיקה (<bdi dir="ltr">Use graphics acceleration when available</bdi>)'
+    : 'את "שימוש בהאצת עיבוד גרפי כשהאפשרות זמינה" (באנגלית: <bdi dir="ltr">Use graphics acceleration when available</bdi>)';
+  return `סיבה נפוצה היא שהאצת הגרפיקה כבויה בדפדפן. כך מפעילים אותה:
+    <ol>
+      <li>העתיקו את הכתובת ${addr('settings/system')} <button class="btn l mini" type="button" data-copy="${br}://settings/system">העתקה</button></li>
+      <li>פתחו לשונית חדשה, הדביקו את הכתובת בשורת הכתובת ולחצו Enter.</li>
+      <li>הפעילו ${toggle}.</li>
+      <li>לחצו על "הפעלה מחדש" ליד האפשרות. כל חלונות הדפדפן ייסגרו וייפתחו שוב, לכן שמרו קודם עבודה פתוחה.</li>
+      <li>חזרו לכאן. אם ההודעה הזאת נעלמה, כרטיס המסך בשימוש.</li>
+    </ol>
+    אם האפשרות כבר פעילה, עדכנו את מנהל ההתקן של כרטיס המסך, או בדקו מה כתוב ליד WebGPU בכתובת ${addr('gpu')}.`;
 }
+$('cap-warning').addEventListener('click', async e => {
+  const text = e.target.closest('[data-copy]')?.dataset.copy; if (!text) return;
+  try { await navigator.clipboard.writeText(text); showToast('הכתובת הועתקה'); } catch { showToast('לא ניתן להעתיק. סמנו את הכתובת והעתיקו ידנית'); }
+});
 const capReady = detectDevice().then(c => {
   cap = c;
   $('device-line').textContent = deviceText(c);

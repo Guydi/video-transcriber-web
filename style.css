@@ -43,6 +43,8 @@ section { margin-top: 56px; }
 .notice { margin-top: 24px; padding: 14px 18px; font-size: 15px; line-height: 1.55; background: var(--blue-tint); border-inline-start: 4px solid var(--tau-blue); }
 .notice.warn { background: var(--orange-tint); border-inline-start-color: var(--orange); }
 .notice strong { font-weight: 700; }
+.notice ol { margin: 8px 0; padding-inline-start: 22px; display: grid; gap: 6px; }
+.notice .btn { margin-inline-start: 6px; }
 
 /* ── Settings ── */
 .fields { display: grid; gap: 24px; }
