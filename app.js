@@ -1,16 +1,15 @@
-// UI and queue. Follows the local tool's flow (whisper_ui.py): settings for new
-// files, per-file settings, a queue with per-file and bulk cancel, live progress
-// with time estimates, and TXT/SRT/DOCX/JSON outputs.
+// UI and queue: a language per file, a queue with per-file and bulk cancel, live
+// progress with time estimates, and finished transcripts to save as TXT/SRT/DOCX or ZIP.
 import { BRAND } from './brand.js';
-import { MODELS, findModel } from './models.js';
+import { LANGS } from './models.js';
 import { FORMATS, buildOutput, splitSegment } from './outputs.js';
 import { extractAudio } from './audio.js';
+import { saveFile, zip } from './save.js';
 import { Engine, detectDevice, dtypeFor, sizeFor } from './engine.js';
 
-const VERSION = '2.0.3';
+const VERSION = '2.1.0';
 const params = new URLSearchParams(location.search);
 const BENCH = params.get('bench') === '1';
-const CAN_PICK_DIR = 'showDirectoryPicker' in window;
 
 // ── Branding ────────────────────────────────────────────────────────────────
 const $ = id => document.getElementById(id);
@@ -27,7 +26,6 @@ if (BENCH) $('bench').hidden = false;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const stemOf = n => n.includes('.') ? n.slice(0, n.lastIndexOf('.')) : n;
 const extOf  = n => n.includes('.') ? n.slice(n.lastIndexOf('.') + 1).toUpperCase() : '';
-const sameSettings = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 function fmtTime(sec) {
   if (!isFinite(sec) || sec < 0) return '—';
   const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = Math.floor(sec % 60);
@@ -95,93 +93,27 @@ const capReady = detectDevice().then(c => {
   return c;
 });
 
-// ── Default settings (remembered between visits) ────────────────────────────
-const SAVE_OPTS = [
-  { v: 'download', label: 'תיקיית ההורדות' },
-  ...(CAN_PICK_DIR ? [{ v: 'folder', label: 'תיקייה שבוחרים' }] : []),
-];
-let saveDir = null;   // folder handle chosen this visit (browsers don't keep it between visits)
+// ── Language (remembered between visits) ────────────────────────────────────
+// Read from the settings saved by earlier versions too; their other fields are ignored
+let lang = 'he';
+try { const l = JSON.parse(localStorage.getItem('transcriber-defaults') || '{}')?.lang; if (Object.hasOwn(LANGS, l)) lang = l; } catch {}
 
-function initialDefaults() {
-  const base = { lang: 'he', model: MODELS.he[0].value, txt: true, srt: true, docx: true, json: false, save: 'download', filter: true };
-  try {
-    const saved = JSON.parse(localStorage.getItem('transcriber-defaults') || 'null');
-    if (saved && MODELS[saved.lang] && findModel(saved.model) && SAVE_OPTS.some(o => o.v === saved.save)) return { ...base, ...saved };
-  } catch {}
-  return base;
-}
-let defaults = initialDefaults();
-function saveDefaults() { try { localStorage.setItem('transcriber-defaults', JSON.stringify(defaults)); } catch {} }
+const langChoices = (name, value) => Object.entries(LANGS).map(([v, l]) =>
+  `<label class="ch"><input type="radio" name="${name}" value="${v}" ${v === value ? 'checked' : ''}>${l.label}</label>`).join('');
 
-let uid = 0;
-function settingsControls(s) {
-  const n = `g${uid++}`;
-  const langs = [['he', 'עברית'], ['en', 'English']].map(([v, t]) =>
-    `<label class="ch"><input type="radio" name="${n}-lang" data-k="lang" value="${v}" ${s.lang === v ? 'checked' : ''}>${t}</label>`).join('');
-  const models = MODELS[s.lang].map(m =>
-    `<option value="${esc(m.value)}" ${m.value === s.model ? 'selected' : ''}>${esc(m.label)}</option>`).join('');
-  const fmts = FORMATS.map(f =>
-    `<label class="ch"><input type="checkbox" data-k="${f.k}" ${s[f.k] ? 'checked' : ''}>${f.label} <small>${f.desc}</small></label>`).join('');
-  const saves = SAVE_OPTS.map(o => `<option value="${o.v}" ${s.save === o.v ? 'selected' : ''}>${o.label}</option>`).join('');
-  const dir = s.save === 'folder'
-    ? `<button type="button" class="lnk" data-act="pick-dir">${saveDir ? `תיקייה: ${esc(saveDir.name)} (להחלפה)` : 'בחירת תיקייה'}</button>` : '';
-  return `
-    <div class="field"><div class="field-label">שפת התמלול</div><div class="chs">${langs}</div></div>
-    <label class="field"><span class="field-label">מודל</span><select data-k="model">${models}</select></label>
-    <div class="field"><div class="field-label">פורמטים</div><div class="chs">${fmts}</div></div>
-    <div class="field"><label class="field"><span class="field-label">שמירת התמלילים</span><select data-k="save">${saves}</select></label>${dir}</div>
-    <label class="tgl"><input type="checkbox" role="switch" data-k="filter" ${s.filter ? 'checked' : ''}><span class="sw" aria-hidden="true"></span>
-      <span>לדלג על קטעי שקט ולסנן חזרות (מונע "הזיות" כמו "תודה" שחוזר על עצמו)</span></label>`;
-}
-
-async function pickFolder() {
-  try { saveDir = await window.showDirectoryPicker({ mode: 'readwrite', id: 'transcripts' }); return true; }
-  catch { return false; }
-}
-
-function bindSettings(container, getSettings, onChange) {
-  container.addEventListener('click', async e => {
-    if (e.target.closest('[data-act="pick-dir"]')) { if (await pickFolder()) onChange(); }
-  });
-  container.addEventListener('change', async e => {
-    const k = e.target.dataset.k; if (!k) return;
-    const s = getSettings();
-    if (k === 'lang') { s.lang = e.target.value; s.model = MODELS[s.lang][0].value; }
-    else if (k === 'model') s.model = e.target.value;
-    else if (k === 'save') {
-      if (e.target.value === 'folder' && !saveDir && !(await pickFolder())) { onChange(); return; }
-      s.save = e.target.value;
-    } else if (k === 'filter') s.filter = e.target.checked;
-    else {
-      s[k] = e.target.checked;
-      if (!FORMATS.some(f => s[f.k])) { s[k] = true; showToast('צריך לבחור לפחות פורמט אחד'); }
-    }
-    onChange();
-  });
-}
-
-function settingsSummary(s) {
-  const model = findModel(s.model)?.short || s.model;
-  const fmts = FORMATS.filter(f => s[f.k]).map(f => f.label).join(' ');
-  const save = s.save === 'folder' ? (saveDir ? `תיקייה: ${saveDir.name}` : 'תיקייה שבוחרים') : 'הורדות';
-  return [s.lang === 'he' ? 'עברית' : 'English', model, fmts, save, s.filter ? 'סינון הזיות' : null]
-    .filter(Boolean).map(esc).join(' · ');
-}
-
-const defaultsEl = $('defaults');
-function renderDefaults() { defaultsEl.innerHTML = settingsControls(defaults); }
-bindSettings(defaultsEl, () => defaults, () => { saveDefaults(); renderDefaults(); syncApplyNotice(); queueItems.forEach(renderItemSettings); });
-renderDefaults();
+$('lang').innerHTML = langChoices('lang', lang);
+$('lang').addEventListener('change', e => {
+  lang = e.target.value; syncApplyNotice();
+  try { localStorage.setItem('transcriber-defaults', JSON.stringify({ lang })); } catch {}
+});
 
 function syncApplyNotice() {
-  const differing = queueItems.filter(x => x.state === 'waiting' && !sameSettings(x.settings, defaults));
-  $('apply-notice').hidden = differing.length === 0;
-  $('apply-text').textContent = differing.length === 1
-    ? 'קובץ אחד ממתין בתור עם הגדרות שונות מאלו.'
-    : `${differing.length} קבצים ממתינים בתור עם הגדרות שונות מאלו.`;
+  const n = queueItems.filter(x => x.state === 'waiting' && x.lang !== lang).length;
+  $('apply-notice').hidden = n === 0;
+  $('apply-text').textContent = n === 1 ? 'קובץ אחד ממתין בתור בשפה אחרת.' : `${n} קבצים ממתינים בתור בשפה אחרת.`;
 }
 $('apply-btn').addEventListener('click', () => {
-  for (const item of queueItems) if (item.state === 'waiting') { item.settings = structuredClone(defaults); renderItemSettings(item); }
+  for (const item of queueItems) if (item.state === 'waiting') { item.lang = lang; renderLang(item); }
   syncApplyNotice();
 });
 
@@ -195,7 +127,7 @@ function addFiles(files) {
   for (const file of files) {
     if (queueItems.some(x => x.state === 'waiting' && x.name === file.name && x.size === file.size)) continue;
     const item = { id: idCounter++, file, name: file.name, size: file.size, duration: null,
-                   settings: structuredClone(defaults), state: 'waiting', timer: null, outputs: null };
+                   lang, state: 'waiting', timer: null, saved: false };
     queueItems.push(item); renderItem(item);
     getMediaDuration(file).then(d => { item.duration = d && isFinite(d) ? d : null; setText(`dur-${item.id}`, item.duration ? fmtTime(item.duration) : '—'); });
   }
@@ -238,11 +170,7 @@ function renderItem(item) {
       <span class="q-state st-waiting" id="state-${item.id}">ממתין</span>
       <button class="q-x" id="action-${item.id}" type="button" title="הסרה מהתור" aria-label="הסרה מהתור">✕</button>
     </div>
-    <div class="q-settings"><span id="chips-${item.id}"></span><button class="lnk" type="button" id="edit-${item.id}">עריכה</button></div>
-    <div class="q-edit" id="editor-${item.id}" hidden>
-      <div class="fields" id="editor-fields-${item.id}"></div>
-      <div style="margin-top:16px"><button class="btn mini" type="button" id="editor-done-${item.id}">סיום</button></div>
-    </div>
+    <div class="q-lang" id="lang-${item.id}" role="radiogroup" aria-label="שפת התמלול"></div>
     <div class="q-stats">
       <div>אורך הקובץ: <span id="dur-${item.id}">—</span></div>
       <div>זמן עיבוד: <span id="elapsed-${item.id}">—</span></div>
@@ -253,18 +181,14 @@ function renderItem(item) {
     <div id="result-${item.id}"></div>`;
   queueList.appendChild(div);
   $(`action-${item.id}`).addEventListener('click', () => onActionClick(item));
-  const editor = $(`editor-${item.id}`), fields = $(`editor-fields-${item.id}`);
-  $(`edit-${item.id}`).addEventListener('click', () => { editor.hidden = !editor.hidden; if (!editor.hidden) fields.innerHTML = settingsControls(item.settings); });
-  $(`editor-done-${item.id}`).addEventListener('click', () => { editor.hidden = true; });
-  bindSettings(fields, () => item.settings, () => { fields.innerHTML = settingsControls(item.settings); renderItemSettings(item); syncApplyNotice(); });
-  renderItemSettings(item);
+  $(`lang-${item.id}`).addEventListener('change', e => { item.lang = e.target.value; syncApplyNotice(); });
+  renderLang(item);
 }
 
-function renderItemSettings(item) {
-  const chips = $(`chips-${item.id}`); if (!chips) return;
-  chips.textContent = ''; chips.insertAdjacentHTML('beforeend', settingsSummary(item.settings));
+// Can be changed while the file waits, then becomes plain text
+function renderLang(item) {
+  $(`lang-${item.id}`).innerHTML = item.state === 'waiting' ? langChoices(`lang-${item.id}`, item.lang) : LANGS[item.lang].label;
 }
-function lockItemSettings(item) { $(`edit-${item.id}`)?.remove(); const ed = $(`editor-${item.id}`); if (ed) ed.hidden = true; }
 
 const setText = (id, t) => { const el = $(id); if (el) el.textContent = t; };
 function setState(item, cls, label) { const el = $(`state-${item.id}`); if (el) { el.className = `q-state st-${cls}`; el.textContent = label; } }
@@ -280,6 +204,7 @@ function stopTimer(item) { if (item.timer) { clearInterval(item.timer); item.tim
 
 function onActionClick(item) {
   if (['waiting', 'done', 'error', 'cancelled', 'stopped'].includes(item.state)) {
+    if (isUnsaved(item) && !confirm(`התמלול של "${stemOf(item.name)}" עוד לא נשמר. להסיר אותו בכל זאת?`)) return;
     item.state = 'removed'; queueItems = queueItems.filter(x => x !== item);
     $(`qi-${item.id}`)?.remove(); syncButtons(); syncApplyNotice();
   } else if (confirm(`לבטל את תמלול "${stemOf(item.name)}"?`)) {
@@ -321,7 +246,9 @@ async function startQueue() {
   current = null; isRunning = false; syncButtons();
 }
 
-window.addEventListener('beforeunload', e => { if (isRunning) { e.preventDefault(); e.returnValue = ''; } });
+// Nothing is saved automatically, so a finished transcript exists only in this page until saved
+const isUnsaved = item => item.state === 'done' && !item.saved;
+window.addEventListener('beforeunload', e => { if (isRunning || queueItems.some(isUnsaved)) { e.preventDefault(); e.returnValue = ''; } });
 
 function failItem(item, message) {
   item.state = 'error'; stopTimer(item);
@@ -331,15 +258,15 @@ function failItem(item, message) {
 
 function friendlyError(e) {
   const m = String(e?.message || e);
-  if (/out of memory|OOM|Aborted\(\)|allocation/i.test(m)) return 'אין מספיק זיכרון בדפדפן לקובץ הזה. סגרו לשוניות אחרות ונסו שוב, או בחרו את המודל הקל.';
+  if (/out of memory|OOM|Aborted\(\)|allocation/i.test(m)) return 'אין מספיק זיכרון בדפדפן לקובץ הזה. סגרו לשוניות ותוכנות אחרות ונסו שוב.';
   if (/Failed to fetch|NetworkError|network/i.test(m)) return 'הורדת המודל נכשלה. בדקו את החיבור לאינטרנט ונסו שוב (מה שכבר ירד נשמר).';
   if (/QuotaExceeded|quota/i.test(m)) return 'אין מספיק מקום פנוי בדיסק כדי לשמור את המודל.';
   return m;
 }
 
 async function transcribeItem(item) {
-  item.state = 'loading'; lockItemSettings(item); syncApplyNotice(); showCancel(item); setCard(item, 'is-running');
-  const s = item.settings, model = findModel(s.model), bench = { file: item.name, sizeMB: +(item.size / 1048576).toFixed(1) };
+  item.state = 'loading'; renderLang(item); syncApplyNotice(); showCancel(item); setCard(item, 'is-running');
+  const { model, whisper } = LANGS[item.lang], bench = { file: item.name, sizeMB: +(item.size / 1048576).toFixed(1) };
   const t0 = performance.now();
   item.timer = setInterval(() => setText(`elapsed-${item.id}`, fmtTime((performance.now() - t0) / 1000)), 1000);
   item.abort = new AbortController();
@@ -358,7 +285,7 @@ async function transcribeItem(item) {
 
     // 2. Model
     setState(item, 'loading', 'טוען מודל'); setBar(item, 'busy'); setDetail(item, 'טוען את מודל התמלול...');
-    const load = await engine.load(s.model, cap, ev => {
+    const load = await engine.load(model, cap, ev => {
       if (ev.type !== 'downloading' || item.state !== 'loading') return;
       setState(item, 'loading', 'מוריד מודל');
       // Files start one after another, so the running total is low at first: use the known size
@@ -373,7 +300,7 @@ async function transcribeItem(item) {
     item.state = 'running'; setState(item, 'running', 'מתמלל'); setBar(item, '', 0);
     setDetail(item, load.cached ? 'מתמלל...' : 'מתמלל... הקטע הראשון לוקח קצת יותר זמן.');
     const tStart = performance.now();
-    const res = await engine.transcribe(item.id, audio.pcm, s.lang === 'he' ? 'hebrew' : 'english', s.filter, msg => {
+    const res = await engine.transcribe(item.id, audio.pcm, whisper, msg => {
       if (item.state !== 'running' || msg.type !== 'progress') return;
       const pct = Math.round(msg.end / msg.duration * 100);
       setBar(item, '', pct);
@@ -410,61 +337,36 @@ async function transcribeItem(item) {
   }
 }
 
-// ── Saving ──────────────────────────────────────────────────────────────────
-async function uniqueName(dir, stem, kinds) {
-  for (let n = 1; ; n++) {
-    const base = n === 1 ? stem : `${stem} (${n})`;
-    let taken = false;
-    for (const k of kinds) { try { await dir.getFileHandle(`${base}.${k}`); taken = true; break; } catch {} }
-    if (!taken) return base;
-  }
-}
-function download(blob, name) {
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
-  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-}
-
+// ── The finished transcript ─────────────────────────────────────────────────
 async function finishItem(item, segs) {
-  const s = item.settings, kinds = FORMATS.filter(f => s[f.k]).map(f => f.k), stem = stemOf(item.name);
-  const outputs = [];
-  for (const k of kinds) {
-    try { outputs.push({ kind: k, blob: await buildOutput(k, segs, s.lang) }); }
-    catch (e) { console.error(`${k} error`, e); }   // keep the other formats even if one fails
+  const stem = stemOf(item.name), files = [];
+  for (const f of FORMATS) {
+    try { files.push({ label: f.label, name: `${stem}.${f.k}`, blob: await buildOutput(f.k, segs, item.lang) }); }
+    catch (e) { console.error(`${f.k} error`, e); }   // keep the other formats even if one fails
   }
-  item.outputs = outputs; item.text = segs.map(x => x.text.trim()).join('\n');
-  let where = 'נשמר בתיקיית ההורדות';
-  if (s.save === 'folder' && saveDir) {
-    try {
-      if ((await saveDir.requestPermission?.({ mode: 'readwrite' })) === 'denied') throw new Error('denied');
-      const base = await uniqueName(saveDir, stem, kinds);
-      for (const o of outputs) {
-        const fh = await saveDir.getFileHandle(`${base}.${o.kind}`, { create: true });
-        const w = await fh.createWritable(); await w.write(o.blob); await w.close();
-      }
-      where = `נשמר בתיקייה: ${esc(saveDir.name)}`;
-    } catch {
-      outputs.forEach(o => download(o.blob, `${stem}.${o.kind}`));
-      where = 'לא ניתן היה לשמור בתיקייה שנבחרה, ולכן הקבצים ירדו לתיקיית ההורדות';
-    }
-  } else {
-    outputs.forEach(o => download(o.blob, `${stem}.${o.kind}`));
-  }
+  if (!files.length) throw new Error('יצירת קובצי התמלול נכשלה.');
+  const zipBlob = await zip(files), text = segs.map(x => x.text.trim()).join('\n');
   item.state = 'done'; setState(item, 'done', 'הושלם'); setBar(item, 'done', 100); setCard(item, 'is-done');
   setText(`eta-${item.id}`, '✓'); showRemove(item);
-  setDetail(item, where);
+  setDetail(item, `<div id="saved-${item.id}">התמלול עוד לא נשמר. שמרו אותו לפני שסוגרים את הדף.</div>`);
   const result = $(`result-${item.id}`);
   result.innerHTML = '<div class="q-result"></div>';
-  const row = result.firstChild;
-  const addBtn = (label, fn, title) => {
-    const b = document.createElement('button'); b.type = 'button'; b.className = 'btn l mini'; b.textContent = label;
-    if (title) b.title = title; b.addEventListener('click', fn); row.appendChild(b);
+  const addBtn = (label, fn, cls = 'l') => {
+    const b = document.createElement('button'); b.type = 'button'; b.className = `btn mini ${cls}`; b.textContent = label;
+    b.addEventListener('click', fn); result.firstChild.appendChild(b);
   };
-  for (const o of outputs) addBtn(`הורדת ${o.kind.toUpperCase()}`, () => download(o.blob, `${stem}.${o.kind}`));
-  addBtn('העתקת הטקסט', async () => { try { await navigator.clipboard.writeText(item.text); showToast('הטקסט הועתק'); } catch { showToast('לא ניתן להעתיק'); } });
+  const save = async (blob, name) => {
+    try {
+      const saved = await saveFile(blob, name); if (!saved) return;
+      item.saved = true; setText(`saved-${item.id}`, `נשמר: ${saved}`);
+    } catch (e) { console.error(e); showToast('השמירה נכשלה. נסו שוב או בחרו מקום אחר.'); }
+  };
+  addBtn('הורדת הכול (ZIP)', () => save(zipBlob, `${stem}.zip`), '');
+  for (const f of files) addBtn(`הורדת ${f.label}`, () => save(f.blob, f.name));
+  addBtn('העתקת הטקסט', async () => { try { await navigator.clipboard.writeText(text); showToast('הטקסט הועתק'); } catch { showToast('לא ניתן להעתיק'); } });
   addBtn('הצגת הטקסט', () => {
-    let pv = result.querySelector('.preview');
-    if (pv) { pv.remove(); return; }
-    pv = document.createElement('div'); pv.className = 'preview'; pv.textContent = item.text; result.appendChild(pv);
+    const old = result.querySelector('.preview'); if (old) return old.remove();
+    const pv = document.createElement('div'); pv.className = 'preview'; pv.textContent = text; result.appendChild(pv);
   });
 }
 
@@ -474,6 +376,6 @@ const benchLog = { tool: `web ${VERSION}`, userAgent: navigator.userAgent, cross
 capReady.then(c => { benchLog.capability = c; renderBench(); });
 function addBench(r) { benchLog.runs.push({ at: new Date().toISOString(), ...r }); renderBench(); }
 function renderBench() { if (BENCH) $('bench-log').textContent = JSON.stringify(benchLog, null, 2); }
-$('bench-save').addEventListener('click', () => download(new Blob([JSON.stringify(benchLog, null, 2)], { type: 'application/json' }), 'bench.json'));
+$('bench-save').addEventListener('click', () => saveFile(new Blob([JSON.stringify(benchLog, null, 2)], { type: 'application/json' }), 'bench.json'));
 
 window.__transcriber = { benchLog, queueItems: () => queueItems };   // for automated tests

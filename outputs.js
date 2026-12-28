@@ -1,12 +1,10 @@
 // Output files, in the same formats as the local tool (whisper_ui.py):
-// TXT (one segment per line), SRT, RTL DOCX (paragraphs split at pauses >= 1.5 s)
-// and word-level JSON [{start, end, word}].
+// TXT (one segment per line), SRT and RTL DOCX (paragraphs split at pauses >= 1.5 s).
 
 export const FORMATS = [
-  { k: 'txt',  label: 'TXT',  desc: 'טקסט רגיל',     mime: 'text/plain;charset=utf-8' },
-  { k: 'srt',  label: 'SRT',  desc: 'כתוביות',        mime: 'application/x-subrip;charset=utf-8' },
-  { k: 'docx', label: 'DOCX', desc: 'מסמך Word',      mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' },
-  { k: 'json', label: 'JSON', desc: 'תזמון לכל מילה', mime: 'application/json;charset=utf-8' },
+  { k: 'txt',  label: 'TXT',  mime: 'text/plain;charset=utf-8' },
+  { k: 'srt',  label: 'SRT',  mime: 'application/x-subrip;charset=utf-8' },
+  { k: 'docx', label: 'DOCX', mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' },
 ];
 
 // Same as fmt_time_srt in whisper_ui.py (milliseconds truncated, not rounded)
@@ -36,14 +34,6 @@ export function buildSrt(segs) {
   const lines = [];
   segs.forEach((s, i) => lines.push(String(i + 1), `${fmtTimeSrt(s.start)} --> ${fmtTimeSrt(s.end)}`, s.text.trim(), ''));
   return lines.join('\n');
-}
-
-export function buildJson(segs) {
-  const words = [];
-  const r3 = x => Math.round(x * 1000) / 1000;
-  for (const s of segs) for (const w of (s.words || []))
-    words.push({ start: r3(w.start), end: r3(w.end), word: w.word.trim() });
-  return JSON.stringify(words, null, 2);
 }
 
 export async function buildDocx(segs, language = 'he') {
@@ -77,6 +67,5 @@ export async function buildDocx(segs, language = 'he') {
 export async function buildOutput(kind, segs, language) {
   const f = FORMATS.find(x => x.k === kind);
   if (kind === 'docx') return buildDocx(segs, language);
-  const text = kind === 'txt' ? buildTxt(segs) : kind === 'srt' ? buildSrt(segs) : buildJson(segs);
-  return new Blob([text], { type: f.mime });
+  return new Blob([kind === 'srt' ? buildSrt(segs) : buildTxt(segs)], { type: f.mime });
 }

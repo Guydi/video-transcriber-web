@@ -2,12 +2,13 @@
 // WASM) and transcribes mono 16 kHz PCM in windows of up to 30 seconds.
 //
 // Messages in:  {type:'load', repo, device, dtype}
-//               {type:'transcribe', id, pcm, language, filter}
+//               {type:'transcribe', id, pcm, language}
 //               {type:'cancel'}
 // Messages out: {type:'downloading', loaded, total} {type:'loaded', ...}
 //               {type:'progress', id, end, duration, text} {type:'done', id, segments, stats}
 //               {type:'error', id, error}
 import { pipeline, env } from './vendor/transformers/transformers.min.js';
+import { SR, FRAME, frameEnergy, nextCut, speechLevel, collapseRepeats, collapseLines } from './speech.js';
 
 env.allowLocalModels = false;
 env.useBrowserCache = true;
@@ -20,11 +21,6 @@ function setEngine(device) {
   };
 }
 if (self.crossOriginIsolated) env.backends.onnx.wasm.numThreads = Math.min(8, navigator.hardwareConcurrency || 4);
-
-const SR = 16000;
-const FRAME = 1600;            // 0.1 s energy frames
-const MAX_WIN = 30;            // Whisper's window, seconds
-const MIN_CUT = 22;            // earliest point to look for a pause to cut at
 
 let asr = null, loadedKey = null, cancelled = false;
 
@@ -65,58 +61,6 @@ function toFloat(pcm, a, b) {
   return out;
 }
 
-function frameEnergy(pcm) {
-  const n = Math.floor(pcm.length / FRAME), e = new Float32Array(n);
-  const scale = pcm instanceof Float32Array ? 1 : 1 / 32768;
-  for (let f = 0; f < n; f++) {
-    let s = 0;
-    for (let i = f * FRAME; i < (f + 1) * FRAME; i++) { const v = pcm[i] * scale; s += v * v; }
-    e[f] = Math.sqrt(s / FRAME);
-  }
-  return e;
-}
-
-function speechThreshold(energy) {
-  if (!energy.length) return 0;
-  const sorted = Float32Array.from(energy).sort();
-  const floor = sorted[Math.floor(sorted.length * 0.1)];
-  return Math.max(floor * 2.5, 0.004);
-}
-
-// Next window end (in samples): the quietest point between 22 and 30 s, so
-// words are not cut in half and no overlap/merging is needed.
-function nextCut(energy, start, total) {
-  if (total - start <= MAX_WIN * SR) return total;
-  const f0 = Math.ceil((start + MIN_CUT * SR) / FRAME), f1 = Math.floor((start + (MAX_WIN - 0.5) * SR) / FRAME);
-  let best = f1, bestE = Infinity;
-  for (let f = f0; f <= f1 && f + 1 < energy.length; f++) {
-    const e = energy[f - 1] + energy[f] + energy[f + 1];
-    if (e < bestE) { bestE = e; best = f; }
-  }
-  return Math.min(total, best * FRAME + FRAME / 2);
-}
-
-// ── Text clean-up (the optional hallucination filter) ───────────────────────
-const norm = w => w.replace(/[.,!?;:"'״׳\-–]/g, '').trim();
-
-// Collapse a phrase of 1-8 words repeated 3 or more times in a row to one copy.
-function collapseRepeats(words) {
-  let out = words;
-  for (let n = 1; n <= 8; n++) {
-    const res = [];
-    let i = 0;
-    while (i < out.length) {
-      let reps = 1;
-      while (i + (reps + 1) * n <= out.length &&
-             out.slice(i + reps * n, i + (reps + 1) * n).every((w, k) => norm(w.word) === norm(out[i + k].word))) reps++;
-      if (reps >= 3) { res.push(...out.slice(i, i + n)); i += reps * n; }
-      else { res.push(out[i]); i++; }
-    }
-    out = res;
-  }
-  return out;
-}
-
 // ── Building segments from model output ────────────────────────────────────
 function wordsFromSegment(text, s, e) {
   const toks = text.trim().split(/\s+/).filter(Boolean);
@@ -140,10 +84,10 @@ async function runWindow(audio, language, offset, winEnd) {
   }).filter(s => s.text);
 }
 
-async function transcribe({ id, pcm, language, filter }) {
+async function transcribe({ id, pcm, language }) {
   cancelled = false;
   const total = pcm.length, duration = total / SR;
-  const energy = frameEnergy(pcm), thr = speechThreshold(energy);
+  const energy = frameEnergy(pcm);
   const stats = { windows: 0, skipped: 0, inferMs: [], wordTimestamps: 'estimated', threads: env.backends.onnx.wasm.numThreads || 1 };
   let segments = [];
   const t0 = performance.now();
@@ -151,11 +95,10 @@ async function transcribe({ id, pcm, language, filter }) {
     if (cancelled) return post({ type: 'error', id, error: 'בוטל' });
     const end = nextCut(energy, pos, total);
     const a = pos / SR, b = end / SR;
-    let voiced = 0;
-    for (let f = Math.floor(pos / FRAME); f < Math.floor(end / FRAME); f++) if (energy[f] > thr) voiced++;
+    const level = speechLevel(energy, Math.floor(pos / FRAME), Math.floor(end / FRAME));
     let lastText = '';
-    if (end - pos < SR * 0.3 || (filter && voiced < 3)) {
-      stats.skipped++;
+    if (level === Infinity) {
+      stats.skipped++;   // silence: not sent to the model, and its time still counts
     } else {
       const ti = performance.now();
       const segs = await runWindow(toFloat(pcm, pos, end), language, a, b);
@@ -168,11 +111,9 @@ async function transcribe({ id, pcm, language, filter }) {
 
   // Final segments, each with (estimated) word times
   segments = segments.map(s => ({ ...s, words: wordsFromSegment(s.text, s.start, s.end) }));
-  if (filter) segments = segments.map(s => ({ ...s, words: collapseRepeats(s.words) })).filter(s => s.words.length);
+  segments = segments.map(s => ({ ...s, words: collapseRepeats(s.words) })).filter(s => s.words.length);
   for (const s of segments) s.text = s.words.map(w => w.word).join(' ');
-  if (filter) {   // the same line three or more times in a row: keep one
-    segments = segments.filter((s, i) => !(i >= 2 && norm(s.text) === norm(segments[i - 1].text) && norm(s.text) === norm(segments[i - 2].text)));
-  }
+  segments = collapseLines(segments);
   stats.totalMs = Math.round(performance.now() - t0);
   post({ type: 'done', id, segments, duration, stats });
 }

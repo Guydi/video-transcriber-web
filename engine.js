@@ -1,5 +1,4 @@
 // Runs the transcription worker and reports what the computer can do.
-import { findModel } from './models.js';
 
 const params = new URLSearchParams(location.search);
 
@@ -56,8 +55,7 @@ export class Engine {
   }
 
   // Loads (downloading on first use) the model. onEvent gets {type:'downloading', loaded, total}.
-  async load(modelValue, cap, onEvent) {
-    const model = findModel(modelValue);
+  async load(model, cap, onEvent) {
     const dtype = dtypeFor(model, cap);
     const key = JSON.stringify([model.repo, cap.device, dtype]);
     if (this.#loaded === key && this.#worker) return { seconds: 0, cached: true, device: cap.device, dtype };
@@ -67,8 +65,8 @@ export class Engine {
   }
 
   // pcm: Int16Array or Float32Array, mono 16 kHz. It is moved to the worker (not copied).
-  transcribe(id, pcm, language, filter, onEvent) {
-    return this.#call({ type: 'transcribe', id, pcm, language, filter }, [pcm.buffer], onEvent, 'done');
+  transcribe(id, pcm, language, onEvent) {
+    return this.#call({ type: 'transcribe', id, pcm, language }, [pcm.buffer], onEvent, 'done');
   }
 
   // Stops at once: the worker is discarded and the model reloads (from cache) next time.
