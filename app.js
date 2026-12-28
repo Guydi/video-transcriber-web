@@ -7,7 +7,7 @@ import { FORMATS, buildOutput, splitSegment } from './outputs.js';
 import { extractAudio } from './audio.js';
 import { Engine, detectDevice, dtypeFor, sizeFor } from './engine.js';
 
-const VERSION = '2.0.0';
+const VERSION = '2.0.1';
 const params = new URLSearchParams(location.search);
 const BENCH = params.get('bench') === '1';
 const CAN_PICK_DIR = 'showDirectoryPicker' in window;
@@ -51,16 +51,32 @@ function getMediaDuration(file) {
 
 // ── What this computer can do ───────────────────────────────────────────────
 let cap = { device: 'wasm', f16: false };
+// Same rule as asr-worker.js: several threads only when the page is cross-origin isolated
+const cpuThreads = () => self.crossOriginIsolated ? Math.min(8, navigator.hardwareConcurrency || 4) : 1;
+function deviceText(c, threads = cpuThreads()) {
+  if (c.device !== 'webgpu') return `עיבוד: מעבד, ${threads === 1 ? 'תהליכון אחד' : `${threads} תהליכונים`} (${c.reason})`;
+  const a = c.adapter || {}, name = a.description || [a.vendor, a.architecture].filter(Boolean).join(' ');
+  return 'עיבוד: כרטיס מסך' + (name ? ` (${name})` : '');
+}
+// Why the graphics card isn't used (reason from detectDevice), and what to do about it
+function noGpuText(reason) {
+  if (reason === 'forced') return 'זה נבחר בכתובת הדף. כדי לחזור למצב הרגיל, מחקו ממנה את device=wasm.';
+  if (reason === 'no-webgpu') return 'הדפדפן הזה לא תומך בעבודה עם כרטיס המסך. פתחו את הכלי ב-Chrome או ב-Edge מעודכנים.';
+  const br = /Edg\//.test(navigator.userAgent) ? 'edge' : 'chrome';
+  const url = p => `<bdi dir="ltr">${br}://${p}</bdi>`;
+  return 'הדפדפן תומך בכרטיס המסך, אבל לא קיבל אליו גישה. ' +
+    `העתיקו לשורת הכתובת ${url('settings/system')}, הפעילו את האצת הגרפיקה (graphics acceleration) והפעילו את הדפדפן מחדש. ` +
+    `אם היא כבר פעילה, עדכנו את מנהל ההתקן של כרטיס המסך, או בדקו מה כתוב ליד WebGPU בכתובת ${url('gpu')}.`;
+}
 const capReady = detectDevice().then(c => {
   cap = c;
-  $('device-line').textContent = c.device === 'webgpu' ? 'מעבד באמצעות כרטיס המסך' : 'מעבד באמצעות המעבד (איטי)';
+  $('device-line').textContent = deviceText(c);
   const warn = $('cap-warning');
   if (/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)) {
     warn.innerHTML = '<strong>הכלי מיועד למחשב.</strong> בטלפון ובטאבלט התמלול איטי מאוד ועלול להיעצר. פתחו את הכלי במחשב, ב-Chrome או ב-Edge.';
     warn.hidden = false;
   } else if (c.device === 'wasm') {
-    warn.innerHTML = '<strong>הדפדפן הזה לא מאפשר שימוש בכרטיס המסך, ולכן התמלול יהיה איטי מאוד</strong> (יכול לקחת יותר מאורך הקובץ). ' +
-      'כדי לתמלל מהר, פתחו את הכלי ב-Chrome או ב-Edge מעודכנים. אפשר להמשיך גם כך, עם קבצים קצרים.';
+    warn.innerHTML = '<strong>התמלול ירוץ על המעבד ולא על כרטיס המסך, ולכן יהיה איטי</strong> (בדרך כלל יותר מאורך הקובץ). ' + noGpuText(c.reason);
     warn.hidden = false;
   }
   return c;
@@ -367,6 +383,9 @@ async function transcribeItem(item) {
       wordTimestamps: res.stats.wordTimestamps, wasmThreads: res.stats.threads, segments: segs.length,
     });
     addBench(bench);
+    // Enough detail in the finished card to diagnose speed from a screenshot
+    $(`detail-${item.id}`).insertAdjacentHTML('beforeend',
+      `<div>${esc(deviceText(cap, res.stats.threads))} · טעינת מודל ${fmtTime(load.seconds || 0)} · תמלול ${fmtTime(transcribeSeconds)} (פי ${(transcribeSeconds / duration).toFixed(2)} מאורך הקובץ)</div>`);
   } catch (e) {
     if (e?.name === 'AbortError' || ['cancelled', 'stopped', 'removed'].includes(item.state)) return;
     console.error(e);

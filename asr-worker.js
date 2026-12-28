@@ -11,10 +11,14 @@ import { pipeline, env } from './vendor/transformers/transformers.min.js';
 
 env.allowLocalModels = false;
 env.useBrowserCache = true;
-env.backends.onnx.wasm.wasmPaths = {
-  mjs:  new URL('./vendor/ort/ort-wasm-simd-threaded.asyncify.mjs', import.meta.url).href,
-  wasm: new URL('./vendor/ort/ort-wasm-simd-threaded.asyncify.wasm', import.meta.url).href,
-};
+// WebGPU needs the "asyncify" engine build. The CPU uses the plain build, which is half the size.
+function setEngine(device) {
+  const file = `./vendor/ort/ort-wasm-simd-threaded${device === 'webgpu' ? '.asyncify' : ''}`;
+  env.backends.onnx.wasm.wasmPaths = {
+    mjs:  new URL(`${file}.mjs`, import.meta.url).href,
+    wasm: new URL(`${file}.wasm`, import.meta.url).href,
+  };
+}
 if (self.crossOriginIsolated) env.backends.onnx.wasm.numThreads = Math.min(8, navigator.hardwareConcurrency || 4);
 
 const SR = 16000;
@@ -30,6 +34,7 @@ async function load({ repo, device, dtype }) {
   const key = JSON.stringify([repo, device, dtype]);
   if (asr && loadedKey === key) return post({ type: 'loaded', seconds: 0, cached: true, device, dtype });
   if (asr) { try { await asr.dispose(); } catch {} asr = null; }
+  setEngine(device);
   const files = {};
   let lastSent = 0;
   const t0 = performance.now();

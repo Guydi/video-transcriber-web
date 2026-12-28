@@ -8,7 +8,8 @@ export async function detectDevice() {
   const forced = params.get('device');
   if (forced === 'wasm' || !('gpu' in navigator)) return { device: 'wasm', f16: false, adapter: null, reason: forced ? 'forced' : 'no-webgpu' };
   try {
-    const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+    // Some setups refuse one kind of adapter and offer another
+    const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }) || await navigator.gpu.requestAdapter();
     if (!adapter) return { device: 'wasm', f16: false, adapter: null, reason: 'no-adapter' };
     const info = adapter.info || {};
     // A software adapter (SwiftShader, e.g. in virtual machines) is far slower than the CPU path
@@ -21,7 +22,7 @@ export async function detectDevice() {
       maxBufferMB: Math.round(adapter.limits.maxBufferSize / 1048576),
     };
   } catch (e) {
-    return { device: 'wasm', f16: false, adapter: null, reason: String(e) };
+    return { device: 'wasm', f16: false, adapter: null, reason: 'gpu-error', error: String(e) };
   }
 }
 
