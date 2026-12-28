@@ -29,6 +29,16 @@ const devKey = cap => cap.device === 'wasm' ? 'wasm' : cap.f16 ? 'webgpu' : 'web
 export const dtypeFor = (model, cap) => model.dtype[devKey(cap)];
 export const sizeFor  = (model, cap) => model.sizeMB[devKey(cap)];
 
+// Whether the model's biggest file is already in the browser (transformers.js keeps it there)
+const SUFFIX = { fp16: '_fp16', q4: '_q4', q8: '_quantized' };
+export async function isDownloaded(model, cap) {
+  try {
+    if (!await caches.has('transformers-cache')) return false;
+    const end = `onnx/encoder_model${SUFFIX[dtypeFor(model, cap).encoder_model]}.onnx`;
+    return (await (await caches.open('transformers-cache')).keys()).some(r => r.url.includes(model.repo) && r.url.includes(end));
+  } catch { return false; }
+}
+
 export class Engine {
   #worker = null; #pending = null; #loaded = null;
 

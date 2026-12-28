@@ -1,6 +1,9 @@
 // Quick checks without a browser or a model: node tools/test.mjs
 import assert from 'node:assert/strict';
-import { SR, FRAME, frameEnergy, speechLevel, nextCut, collapseRepeats, collapseLines } from '../speech.js';
+import { SR, FRAME, frameEnergy, speechLevel, nextCut, collapseRepeats, collapseLines, findPauses } from '../speech.js';
+import { buildCues, estimateWords, LIMITS } from '../subtitles.js';
+import { zip } from '../save.js';
+import { readFile } from 'node:fs/promises';
 
 // Speech-like sound: syllables with short pauses. Noise: steady hiss.
 const make = (sec, fn) => Float32Array.from({ length: sec * SR }, (_, i) => fn(i / SR));
@@ -28,4 +31,23 @@ assert.equal(text(collapseRepeats(words(Array(9).fill('תודה').join(' ')))), 
 assert.equal(text(collapseRepeats(words(Array(5).fill('תודה רבה לכם').join(' ')))), 'תודה רבה לכם');
 const lines = n => Array.from({ length: n }, (_, i) => ({ start: i, text: 'כן.' }));
 assert.equal(collapseLines(lines(3)).length, 3); assert.equal(collapseLines(lines(8)).length, 1);
+
+// Pauses are found between syllable groups, not inside them
+const gap = new Float32Array(60000).fill(0); gap.set(speech(0.2).subarray(0, 16000)); gap.set(speech(0.2).subarray(0, 16000), 40000);
+const ge = frameEnergy(gap), gp = findPauses(ge, 0, ge.length, speechLevel(ge, 0, ge.length));
+assert(gp.some(([a, b]) => a < 1.2 && b > 2.3), 'the long pause is found');
+
+// Subtitles: the shared cases (also used by the Python version), and the rules on each
+const { cases } = JSON.parse(await readFile(new URL('./subtitle-cases.json', import.meta.url)));
+for (const c of cases) {
+  const cues = buildCues(c.segments), round = x => Math.round(x * 1000) / 1000;
+  assert.deepEqual(cues.map(q => ({ start: round(q.start), end: round(q.end), text: q.text })), c.cues, c.name);
+  assert.equal(cues.map(q => q.text).join(' ').replace(/\s+/g, ' '), c.segments.map(s => s.text).join(' '), 'no word is lost');
+  cues.forEach((q, i) => {
+    const l = q.text.split('\n'); assert(l.length <= 2 && (l.every(x => x.length <= LIMITS.line) || !q.text.includes(' ')));
+    assert(q.end > q.start && (!i || q.start >= cues[i - 1].start));
+  });
+}
+assert.equal(estimateWords({ start: 0, end: 1, text: '  ' }).length, 0);
+assert((await zip([{ name: 'א.txt', blob: new Blob(['x']) }])).size > 100);
 console.log('ok');

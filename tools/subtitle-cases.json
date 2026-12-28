@@ -1,0 +1,328 @@
+{
+ "cases": [
+  {
+   "name": "short segment stays as it is",
+   "segments": [
+    {
+     "start": 0,
+     "end": 3,
+     "text": "שלום לכולם."
+    }
+   ],
+   "cues": [
+    {
+     "start": 0,
+     "end": 3,
+     "text": "שלום לכולם."
+    }
+   ]
+  },
+  {
+   "name": "one cue, two lines",
+   "segments": [
+    {
+     "start": 0,
+     "end": 3.68,
+     "text": "הדוברים צריכים לקחת עליו אחריות ולהיות מחויבים לו."
+    }
+   ],
+   "cues": [
+    {
+     "start": 0,
+     "end": 3.68,
+     "text": "הדוברים צריכים לקחת עליו\nאחריות ולהיות מחויבים לו."
+    }
+   ]
+  },
+  {
+   "name": "long segment, estimated times",
+   "segments": [
+    {
+     "start": 0,
+     "end": 17,
+     "text": "אז מה שאני רוצה שנעשה היום זה לדבר על השאלה איך תלמידים לומדים מתמטיקה, ולמה חשוב לתת להם זמן לחשוב לבד לפני שהמורה מסביר את הפתרון, כי ברוב המקרים אנחנו ממהרים להסביר ומפספסים את ההזדמנות לשמוע מה הם באמת חושבים על הבעיה."
+    }
+   ],
+   "cues": [
+    {
+     "start": 0,
+     "end": 5.489,
+     "text": "אז מה שאני רוצה שנעשה היום זה לדבר\nעל השאלה איך תלמידים לומדים מתמטיקה,"
+    },
+    {
+     "start": 5.489,
+     "end": 11.283,
+     "text": "ולמה חשוב לתת להם זמן לחשוב לבד לפני\nשהמורה מסביר את הפתרון, כי ברוב המקרים"
+    },
+    {
+     "start": 11.283,
+     "end": 17,
+     "text": "אנחנו ממהרים להסביר ומפספסים את ההזדמנות\nלשמוע מה הם באמת חושבים על הבעיה."
+    }
+   ]
+  },
+  {
+   "name": "long segment, pauses in the audio",
+   "segments": [
+    {
+     "start": 0,
+     "end": 17,
+     "text": "אז מה שאני רוצה שנעשה היום זה לדבר על השאלה איך תלמידים לומדים מתמטיקה, ולמה חשוב לתת להם זמן לחשוב לבד לפני שהמורה מסביר את הפתרון, כי ברוב המקרים אנחנו ממהרים להסביר ומפספסים את ההזדמנות לשמוע מה הם באמת חושבים על הבעיה.",
+     "pauses": [
+      [
+       5.6,
+       6.1
+      ],
+      [
+       11,
+       11.4
+      ]
+     ]
+    }
+   ],
+   "cues": [
+    {
+     "start": 0,
+     "end": 5.6,
+     "text": "אז מה שאני רוצה שנעשה היום זה לדבר\nעל השאלה איך תלמידים לומדים מתמטיקה,"
+    },
+    {
+     "start": 6.1,
+     "end": 12.333,
+     "text": "ולמה חשוב לתת להם זמן לחשוב לבד לפני\nשהמורה מסביר את הפתרון, כי ברוב המקרים"
+    },
+    {
+     "start": 12.333,
+     "end": 17,
+     "text": "אנחנו ממהרים להסביר ומפספסים את ההזדמנות\nלשמוע מה הם באמת חושבים על הבעיה."
+    }
+   ]
+  },
+  {
+   "name": "real word times, English",
+   "segments": [
+    {
+     "start": 0,
+     "end": 11.2,
+     "text": "We looked at the results and then we asked the students what they thought about the problem before the teacher explained it to them",
+     "words": [
+      {
+       "start": 0,
+       "end": 0.3,
+       "word": "We"
+      },
+      {
+       "start": 0.38,
+       "end": 0.68,
+       "word": "looked"
+      },
+      {
+       "start": 0.76,
+       "end": 1.06,
+       "word": "at"
+      },
+      {
+       "start": 1.14,
+       "end": 1.44,
+       "word": "the"
+      },
+      {
+       "start": 1.52,
+       "end": 1.82,
+       "word": "results"
+      },
+      {
+       "start": 1.9,
+       "end": 2.2,
+       "word": "and"
+      },
+      {
+       "start": 2.28,
+       "end": 2.58,
+       "word": "then"
+      },
+      {
+       "start": 3.38,
+       "end": 3.68,
+       "word": "we"
+      },
+      {
+       "start": 3.76,
+       "end": 4.06,
+       "word": "asked"
+      },
+      {
+       "start": 4.14,
+       "end": 4.44,
+       "word": "the"
+      },
+      {
+       "start": 4.52,
+       "end": 4.82,
+       "word": "students"
+      },
+      {
+       "start": 4.9,
+       "end": 5.2,
+       "word": "what"
+      },
+      {
+       "start": 5.28,
+       "end": 5.58,
+       "word": "they"
+      },
+      {
+       "start": 5.66,
+       "end": 5.96,
+       "word": "thought"
+      },
+      {
+       "start": 6.76,
+       "end": 7.06,
+       "word": "about"
+      },
+      {
+       "start": 7.14,
+       "end": 7.44,
+       "word": "the"
+      },
+      {
+       "start": 7.52,
+       "end": 7.82,
+       "word": "problem"
+      },
+      {
+       "start": 7.9,
+       "end": 8.2,
+       "word": "before"
+      },
+      {
+       "start": 8.28,
+       "end": 8.58,
+       "word": "the"
+      },
+      {
+       "start": 8.66,
+       "end": 8.96,
+       "word": "teacher"
+      },
+      {
+       "start": 9.04,
+       "end": 9.34,
+       "word": "explained"
+      },
+      {
+       "start": 10.14,
+       "end": 10.44,
+       "word": "it"
+      },
+      {
+       "start": 10.52,
+       "end": 10.82,
+       "word": "to"
+      },
+      {
+       "start": 10.9,
+       "end": 11.2,
+       "word": "them"
+      }
+     ]
+    }
+   ],
+   "cues": [
+    {
+     "start": 0,
+     "end": 5.96,
+     "text": "We looked at the results and then we\nasked the students what they thought"
+    },
+    {
+     "start": 6.76,
+     "end": 11.2,
+     "text": "about the problem before\nthe teacher explained it to them"
+    }
+   ]
+  },
+  {
+   "name": "slow segment is split by time",
+   "segments": [
+    {
+     "start": 10,
+     "end": 25,
+     "text": "אני רוצה שתחשבו על זה רגע. מה אתם רואים כאן?",
+     "pauses": [
+      [
+       14,
+       20
+      ]
+     ]
+    }
+   ],
+   "cues": [
+    {
+     "start": 10,
+     "end": 14,
+     "text": "אני רוצה שתחשבו על זה רגע."
+    },
+    {
+     "start": 20,
+     "end": 25,
+     "text": "מה אתם רואים כאן?"
+    }
+   ]
+  },
+  {
+   "name": "short neighbours are never joined",
+   "segments": [
+    {
+     "start": 0,
+     "end": 0.4,
+     "text": "כן."
+    },
+    {
+     "start": 0.6,
+     "end": 1,
+     "text": "אוקיי."
+    },
+    {
+     "start": 5,
+     "end": 5.3,
+     "text": "טוב."
+    }
+   ],
+   "cues": [
+    {
+     "start": 0,
+     "end": 0.6,
+     "text": "כן."
+    },
+    {
+     "start": 0.6,
+     "end": 1.6,
+     "text": "אוקיי."
+    },
+    {
+     "start": 5,
+     "end": 6,
+     "text": "טוב."
+    }
+   ]
+  },
+  {
+   "name": "a word longer than a line",
+   "segments": [
+    {
+     "start": 0,
+     "end": 2,
+     "text": "https://guydi.github.io/video-transcriber-web/index.html?bench=1"
+    }
+   ],
+   "cues": [
+    {
+     "start": 0,
+     "end": 2,
+     "text": "https://guydi.github.io/video-transcriber-web/index.html?bench=1"
+    }
+   ]
+  }
+ ]
+}

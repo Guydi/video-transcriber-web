@@ -1,13 +1,15 @@
-// UI and queue: a language per file, a queue with per-file and bulk cancel, live
+// UI and queue: one drop zone, then a card per file with its language, a queue with per-file and bulk cancel, live
 // progress with time estimates, and finished transcripts to save as TXT/SRT/DOCX or ZIP.
 import { BRAND } from './brand.js';
 import { LANGS } from './models.js';
-import { FORMATS, buildOutput, splitSegment } from './outputs.js';
+import { FORMATS, buildOutput } from './outputs.js';
+import { openEditor } from './editor.js';
+import { KEEP_DAYS, putTranscript, deleteTranscript, listTranscripts } from './store.js';
 import { extractAudio } from './audio.js';
 import { saveFile, zip } from './save.js';
-import { Engine, detectDevice, dtypeFor, sizeFor } from './engine.js';
+import { Engine, detectDevice, dtypeFor, sizeFor, isDownloaded } from './engine.js';
 
-const VERSION = '2.1.0';
+const VERSION = '2.2.0';
 const params = new URLSearchParams(location.search);
 const BENCH = params.get('bench') === '1';
 
@@ -65,15 +67,15 @@ function noGpuText(reason) {
   const addr = p => `<bdi dir="ltr">${br}://${p}</bdi>`;
   const toggle = edge ? 'את האפשרות של האצת הגרפיקה (<bdi dir="ltr">Use graphics acceleration when available</bdi>)'
     : 'את "שימוש בהאצת עיבוד גרפי כשהאפשרות זמינה" (באנגלית: <bdi dir="ltr">Use graphics acceleration when available</bdi>)';
-  return `סיבה נפוצה היא שהאצת הגרפיקה כבויה בדפדפן. כך מפעילים אותה:
-    <ol>
+  return `סיבה נפוצה היא שהאצת הגרפיקה כבויה בדפדפן.
+    <details><summary>איך מפעילים אותה</summary><ol>
       <li>העתיקו את הכתובת ${addr('settings/system')} <button class="btn l mini" type="button" data-copy="${br}://settings/system">העתקה</button></li>
       <li>פתחו לשונית חדשה, הדביקו את הכתובת בשורת הכתובת ולחצו Enter.</li>
       <li>הפעילו ${toggle}.</li>
       <li>לחצו על "הפעלה מחדש" ליד האפשרות. כל חלונות הדפדפן ייסגרו וייפתחו שוב, לכן שמרו קודם עבודה פתוחה.</li>
       <li>חזרו לכאן. אם ההודעה הזאת נעלמה, כרטיס המסך בשימוש.</li>
     </ol>
-    אם האפשרות כבר פעילה, עדכנו את מנהל ההתקן של כרטיס המסך, או בדקו מה כתוב ליד WebGPU בכתובת ${addr('gpu')}.`;
+    אם האפשרות כבר פעילה, עדכנו את מנהל ההתקן של כרטיס המסך, או בדקו מה כתוב ליד WebGPU בכתובת ${addr('gpu')}.</details>`;
 }
 $('cap-warning').addEventListener('click', async e => {
   const text = e.target.closest('[data-copy]')?.dataset.copy; if (!text) return;
@@ -81,7 +83,8 @@ $('cap-warning').addEventListener('click', async e => {
 });
 const capReady = detectDevice().then(c => {
   cap = c;
-  $('device-line').textContent = deviceText(c);
+  $('device-line').textContent = deviceText(c).replace('עיבוד: ', '');
+  syncDownloadNote();
   const warn = $('cap-warning');
   if (/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)) {
     warn.innerHTML = '<strong>הכלי מיועד למחשב.</strong> בטלפון ובטאבלט התמלול איטי מאוד ועלול להיעצר. פתחו את הכלי במחשב, ב-Chrome או ב-Edge.';
@@ -91,30 +94,6 @@ const capReady = detectDevice().then(c => {
     warn.hidden = false;
   }
   return c;
-});
-
-// ── Language (remembered between visits) ────────────────────────────────────
-// Read from the settings saved by earlier versions too; their other fields are ignored
-let lang = 'he';
-try { const l = JSON.parse(localStorage.getItem('transcriber-defaults') || '{}')?.lang; if (Object.hasOwn(LANGS, l)) lang = l; } catch {}
-
-const langChoices = (name, value) => Object.entries(LANGS).map(([v, l]) =>
-  `<label class="ch"><input type="radio" name="${name}" value="${v}" ${v === value ? 'checked' : ''}>${l.label}</label>`).join('');
-
-$('lang').innerHTML = langChoices('lang', lang);
-$('lang').addEventListener('change', e => {
-  lang = e.target.value; syncApplyNotice();
-  try { localStorage.setItem('transcriber-defaults', JSON.stringify({ lang })); } catch {}
-});
-
-function syncApplyNotice() {
-  const n = queueItems.filter(x => x.state === 'waiting' && x.lang !== lang).length;
-  $('apply-notice').hidden = n === 0;
-  $('apply-text').textContent = n === 1 ? 'קובץ אחד ממתין בתור בשפה אחרת.' : `${n} קבצים ממתינים בתור בשפה אחרת.`;
-}
-$('apply-btn').addEventListener('click', () => {
-  for (const item of queueItems) if (item.state === 'waiting') { item.lang = lang; renderLang(item); }
-  syncApplyNotice();
 });
 
 // ── Queue ───────────────────────────────────────────────────────────────────
@@ -127,14 +106,13 @@ function addFiles(files) {
   for (const file of files) {
     if (queueItems.some(x => x.state === 'waiting' && x.name === file.name && x.size === file.size)) continue;
     const item = { id: idCounter++, file, name: file.name, size: file.size, duration: null,
-                   lang, state: 'waiting', timer: null, saved: false };
+                   lang: 'he', state: 'waiting', timer: null };
     queueItems.push(item); renderItem(item);
     getMediaDuration(file).then(d => { item.duration = d && isFinite(d) ? d : null; setText(`dur-${item.id}`, item.duration ? fmtTime(item.duration) : '—'); });
   }
-  syncButtons(); syncApplyNotice();
+  syncButtons();
 }
 
-$('add-btn').addEventListener('click', () => fileInput.click());
 $('drop').addEventListener('click', () => fileInput.click());
 $('drop').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); } });
 fileInput.addEventListener('change', () => { addFiles([...fileInput.files]); fileInput.value = ''; });
@@ -181,17 +159,18 @@ function renderItem(item) {
     <div id="result-${item.id}"></div>`;
   queueList.appendChild(div);
   $(`action-${item.id}`).addEventListener('click', () => onActionClick(item));
-  $(`lang-${item.id}`).addEventListener('change', e => { item.lang = e.target.value; syncApplyNotice(); });
+  $(`lang-${item.id}`).addEventListener('change', e => { item.lang = e.target.value; syncDownloadNote(); });
   renderLang(item);
 }
 
 // Can be changed while the file waits, then becomes plain text
 function renderLang(item) {
-  $(`lang-${item.id}`).innerHTML = item.state === 'waiting' ? langChoices(`lang-${item.id}`, item.lang) : LANGS[item.lang].label;
+  $(`lang-${item.id}`).innerHTML = item.state !== 'waiting' ? LANGS[item.lang].label : '<span class="seg">' + Object.entries(LANGS).map(([v, l]) =>
+    `<label><input type="radio" name="lang-${item.id}" value="${v}" ${v === item.lang ? 'checked' : ''}>${l.label}</label>`).join('') + '</span>';
 }
 
 const setText = (id, t) => { const el = $(id); if (el) el.textContent = t; };
-function setState(item, cls, label) { const el = $(`state-${item.id}`); if (el) { el.className = `q-state st-${cls}`; el.textContent = label; } }
+function setState(item, cls, label) { const el = $(`state-${item.id}`); if (el) { el.className = `q-state st-${cls}`; el.textContent = label; } syncZip(); }
 function setBar(item, mode, pct) {
   const b = $(`bar-${item.id}`); if (!b) return;
   b.className = `bar ${mode || ''}`; if (pct !== undefined) b.firstElementChild.style.width = pct + '%';
@@ -202,11 +181,13 @@ function showRemove(item) { const b = $(`action-${item.id}`); if (b) { b.textCon
 function showCancel(item) { const b = $(`action-${item.id}`); if (b) { b.textContent = 'ביטול'; b.className = 'btn l mini'; b.title = ''; } }
 function stopTimer(item) { if (item.timer) { clearInterval(item.timer); item.timer = null; } }
 
-function onActionClick(item) {
+async function onActionClick(item) {
   if (['waiting', 'done', 'error', 'cancelled', 'stopped'].includes(item.state)) {
+    if (item.keepTimer) await keep(item);   // a correction from the last half second
     if (isUnsaved(item) && !confirm(`התמלול של "${stemOf(item.name)}" עוד לא נשמר. להסיר אותו בכל זאת?`)) return;
+    item.editor?.close();
     item.state = 'removed'; queueItems = queueItems.filter(x => x !== item);
-    $(`qi-${item.id}`)?.remove(); syncButtons(); syncApplyNotice();
+    $(`qi-${item.id}`)?.remove(); syncButtons(); renderSaved();
   } else if (confirm(`לבטל את תמלול "${stemOf(item.name)}"?`)) {
     endItem(item, 'cancelled', 'בוטל');
   }
@@ -227,9 +208,22 @@ stopBtn.addEventListener('click', () => {
   syncButtons();
 });
 
+// The page starts as a drop zone only; the buttons appear with the cards
 function syncButtons() {
-  startBtn.disabled = isRunning || !queueItems.some(x => x.state === 'waiting');
-  stopBtn.disabled = !isRunning;
+  const waiting = queueItems.some(x => x.state === 'waiting');
+  document.body.classList.toggle('has-files', queueItems.length > 0);
+  startBtn.hidden = isRunning || !waiting;
+  stopBtn.hidden = !isRunning;
+  syncZip(); syncDownloadNote();
+}
+
+// Before a first start: say that the model will be downloaded, and how big it is
+async function syncDownloadNote() {
+  const note = $('download-note'), langs = new Set(queueItems.filter(x => x.state === 'waiting').map(x => x.lang));
+  let mb = 0;
+  if (!isRunning) for (const l of langs) if (!await isDownloaded(LANGS[l].model, cap)) mb += sizeFor(LANGS[l].model, cap);
+  note.hidden = !mb || isRunning;
+  note.textContent = `בפעם הראשונה יורד מודל התמלול, כ-${(mb / 1000).toFixed(1)}GB. ההורדה חד-פעמית.`;
 }
 
 async function startQueue() {
@@ -246,8 +240,8 @@ async function startQueue() {
   current = null; isRunning = false; syncButtons();
 }
 
-// Nothing is saved automatically, so a finished transcript exists only in this page until saved
-const isUnsaved = item => item.state === 'done' && !item.saved;
+// Transcripts are kept in the browser (store.js); this is for when that failed or is still pending
+const isUnsaved = item => item.state === 'done' && !item.stored && !item.downloaded;
 window.addEventListener('beforeunload', e => { if (isRunning || queueItems.some(isUnsaved)) { e.preventDefault(); e.returnValue = ''; } });
 
 function failItem(item, message) {
@@ -265,7 +259,7 @@ function friendlyError(e) {
 }
 
 async function transcribeItem(item) {
-  item.state = 'loading'; renderLang(item); syncApplyNotice(); showCancel(item); setCard(item, 'is-running');
+  item.state = 'loading'; renderLang(item); showCancel(item); setCard(item, 'is-running');
   const { model, whisper } = LANGS[item.lang], bench = { file: item.name, sizeMB: +(item.size / 1048576).toFixed(1) };
   const t0 = performance.now();
   item.timer = setInterval(() => setText(`elapsed-${item.id}`, fmtTime((performance.now() - t0) / 1000)), 1000);
@@ -313,14 +307,15 @@ async function transcribeItem(item) {
     const transcribeSeconds = (performance.now() - tStart) / 1000;
 
     // 4. Outputs
-    const segs = res.segments.flatMap(x => splitSegment(x, 20));
-    await finishItem(item, segs);
+    item.segments = res.segments;
+    finishItem(item);
+    await keep(item);
     const total = (performance.now() - t0) / 1000;
     Object.assign(bench, {
       transcribeSeconds: +transcribeSeconds.toFixed(1), totalSeconds: +total.toFixed(1),
       rtfTranscribe: +(transcribeSeconds / duration).toFixed(3), rtfTotal: +(total / duration).toFixed(3),
       windows: res.stats.windows, skippedWindows: res.stats.skipped, perWindowMs: res.stats.inferMs,
-      wordTimestamps: res.stats.wordTimestamps, wasmThreads: res.stats.threads, segments: segs.length,
+      wasmThreads: res.stats.threads, segments: res.segments.length,
     });
     addBench(bench);
     // Enough detail in the finished card to diagnose speed from a screenshot
@@ -338,37 +333,133 @@ async function transcribeItem(item) {
 }
 
 // ── The finished transcript ─────────────────────────────────────────────────
-async function finishItem(item, segs) {
-  const stem = stemOf(item.name), files = [];
-  for (const f of FORMATS) {
-    try { files.push({ label: f.label, name: `${stem}.${f.k}`, blob: await buildOutput(f.k, segs, item.lang) }); }
-    catch (e) { console.error(`${f.k} error`, e); }   // keep the other formats even if one fails
-  }
-  if (!files.length) throw new Error('יצירת קובצי התמלול נכשלה.');
-  const zipBlob = await zip(files), text = segs.map(x => x.text.trim()).join('\n');
+function finishItem(item) {
+  const stem = stemOf(item.name);
   item.state = 'done'; setState(item, 'done', 'הושלם'); setBar(item, 'done', 100); setCard(item, 'is-done');
   setText(`eta-${item.id}`, '✓'); showRemove(item);
-  setDetail(item, `<div id="saved-${item.id}">התמלול עוד לא נשמר. שמרו אותו לפני שסוגרים את הדף.</div>`);
+  setDetail(item, `<div><span id="kept-${item.id}"></span> <button class="lnk" type="button" id="forget-${item.id}" hidden>מחיקה</button></div>`);
+  $(`forget-${item.id}`).addEventListener('click', () => forget(item));
+
   const result = $(`result-${item.id}`);
   result.innerHTML = '<div class="q-result"></div>';
   const addBtn = (label, fn, cls = 'l') => {
     const b = document.createElement('button'); b.type = 'button'; b.className = `btn mini ${cls}`; b.textContent = label;
-    b.addEventListener('click', fn); result.firstChild.appendChild(b);
+    b.addEventListener('click', () => fn(b)); result.firstChild.appendChild(b);
   };
-  const save = async (blob, name) => {
-    try {
-      const saved = await saveFile(blob, name); if (!saved) return;
-      item.saved = true; setText(`saved-${item.id}`, `נשמר: ${saved}`);
-    } catch (e) { console.error(e); showToast('השמירה נכשלה. נסו שוב או בחרו מקום אחר.'); }
-  };
-  addBtn('הורדת הכול (ZIP)', () => save(zipBlob, `${stem}.zip`), '');
-  for (const f of files) addBtn(`הורדת ${f.label}`, () => save(f.blob, f.name));
-  addBtn('העתקת הטקסט', async () => { try { await navigator.clipboard.writeText(text); showToast('הטקסט הועתק'); } catch { showToast('לא ניתן להעתיק'); } });
-  addBtn('הצגת הטקסט', () => {
-    const old = result.querySelector('.preview'); if (old) return old.remove();
-    const pv = document.createElement('div'); pv.className = 'preview'; pv.textContent = text; result.appendChild(pv);
+  // Files are built on each click, so they always include the latest corrections
+  const build = k => buildOutput(k, item.segments, item.lang);
+  for (const f of FORMATS) addBtn(`הורדת ${f.label}`, () => save([item], `${stem}.${f.k}`, f.mime, () => build(f.k)));
+  addBtn('העתקת הטקסט', async () => { try { await navigator.clipboard.writeText(await (await build('txt')).text()); showToast('הטקסט הועתק'); } catch { showToast('לא ניתן להעתיק'); } });
+  addBtn('צפייה ותיקון', b => {
+    if (item.editor) { item.editor.close(); item.editor = null; b.textContent = 'צפייה ותיקון'; return; }
+    item.editor = openEditor(item, { fmtTime, onChange: () => { item.downloaded = false; keepSoon(item); } });
+    result.append(item.editor.el); b.textContent = 'סגירת התיקון';
   });
 }
+
+async function save(items, name, mime, makeBlob) {
+  try {
+    const saved = await saveFile(name, mime, makeBlob); if (!saved) return;
+    for (const x of items) x.downloaded = true;
+    showToast(`הקובץ נשמר: ${saved}`);
+  } catch (e) { console.error(e); showToast('השמירה נכשלה. נסו שוב או בחרו מקום אחר.'); }
+}
+
+// ── One ZIP for the whole queue ─────────────────────────────────────────────
+// It holds what has finished so far, so the button and the line beside it say how much that is
+function syncZip() {
+  const n = (...states) => queueItems.filter(x => states.includes(x.state)).length;
+  const all = queueItems.length, done = n('done'), left = n('waiting', 'loading', 'running'), failed = n('error'), stopped = n('cancelled', 'stopped');
+  $('zip-btn').hidden = $('zip-text').hidden = !done;
+  $('zip-btn').textContent = done < all ? `הורדת ${done} מתוך ${all} (ZIP)` : 'הורדת כל התמלולים (ZIP)';
+  $('zip-btn').classList.toggle('l', left > 0);
+  $('zip-text').textContent = [
+    left ? `הסתיימו ${done} מתוך ${all}. קובץ ה-ZIP יכלול רק את מה שהסתיים עד עכשיו.` : 'כל התמלולים שהסתיימו, בכל הפורמטים.',
+    failed ? `נכשלו: ${failed}.` : '', stopped ? `בוטלו או נעצרו: ${stopped}.` : '',
+  ].filter(Boolean).join(' ');
+}
+$('zip-btn').addEventListener('click', () => {
+  const items = queueItems.filter(x => x.state === 'done');   // what the button promised, even if more finish meanwhile
+  const name = items.length === 1 ? stemOf(items[0].name) : `תמלולים ${new Date().toLocaleDateString('sv')}`;
+  save(items, `${name}.zip`, 'application/zip', async () => {
+    const files = [], used = new Set();
+    for (const x of items) {
+      const base = stemOf(x.name); let stem = base;   // two videos with the same name: "name (2)"
+      for (let i = 2; used.has(stem.toLowerCase()); i++) stem = `${base} (${i})`;
+      used.add(stem.toLowerCase());
+      for (const f of FORMATS) files.push({ name: `${stem}.${f.k}`, blob: await buildOutput(f.k, x.segments, x.lang) });
+    }
+    return zip(files);
+  });
+});
+
+// ── Kept in the browser ─────────────────────────────────────────────────────
+async function keep(item) {
+  clearTimeout(item.keepTimer); item.keepTimer = null;
+  item.key ??= crypto.randomUUID();
+  const version = item.version = (item.version || 0) + 1;
+  try {
+    await putTranscript({ key: item.key, name: item.name, lang: item.lang, duration: item.duration, savedAt: Date.now(), segments: item.segments });
+    if (item.version === version) item.stored = true;
+    showKept(item);
+  } catch (e) {
+    console.error(e); item.stored = false;
+    setText(`kept-${item.id}`, 'התמלול לא נשמר בדפדפן. הורידו אותו לפני שסוגרים את הדף.');
+  }
+}
+function showKept(item) {
+  setText(`kept-${item.id}`, `נשמר בדפדפן הזה ל-${KEEP_DAYS} יום.`);
+  const b = $(`forget-${item.id}`); if (b) b.hidden = false;
+}
+function keepSoon(item) {
+  item.stored = false; item.version++;
+  clearTimeout(item.keepTimer); item.keepTimer = setTimeout(() => keep(item), 500);
+}
+async function forget(item) {
+  if (!confirm(`למחוק את התמלול של "${stemOf(item.name)}" מהדפדפן? אי אפשר לשחזר אותו.`)) return;
+  clearTimeout(item.keepTimer);
+  try { await deleteTranscript(item.key); } catch (e) { console.error(e); return showToast('המחיקה נכשלה. נסו שוב.'); }
+  item.editor?.close(); item.state = 'removed'; queueItems = queueItems.filter(x => x !== item);
+  $(`qi-${item.id}`)?.remove(); syncButtons();
+}
+
+// Earlier transcripts, closed by default and shown only when there are any
+async function renderSaved() {
+  let all = []; try { all = await listTranscripts(); } catch (e) { console.warn(e); }
+  const list = all.filter(r => !queueItems.some(x => x.key === r.key));
+  $('saved').hidden = !list.length; $('saved-count').textContent = list.length;
+  $('saved-list').replaceChildren(...list.map(rec => {
+    const row = document.createElement('div'); row.className = 's-row';
+    row.innerHTML = `<span class="q-name">${esc(stemOf(rec.name))}</span><span class="hint">${esc(new Date(rec.savedAt).toLocaleDateString('he-IL'))}</span>
+      <button class="lnk" type="button">פתיחה</button><button class="lnk" type="button">מחיקה</button>`;
+    const [open, del] = row.querySelectorAll('button');
+    open.addEventListener('click', () => {
+      const item = { id: idCounter++, file: null, size: 0, timer: null, stored: true, state: 'done', ...rec };
+      queueItems.push(item); renderItem(item); finishItem(item); syncButtons();
+      $(`lang-${item.id}`).nextElementSibling.remove();   // processing times belong to the original run
+      showKept(item); renderSaved();
+      $(`qi-${item.id}`).scrollIntoView({ block: 'nearest' });
+    });
+    del.addEventListener('click', async () => {
+      if (!confirm(`למחוק את התמלול של "${stemOf(rec.name)}" מהדפדפן? אי אפשר לשחזר אותו.`)) return;
+      try { await deleteTranscript(rec.key); } catch { showToast('המחיקה נכשלה. נסו שוב.'); }
+      renderSaved();
+    });
+    return row;
+  }));
+}
+$('saved-clear').addEventListener('click', async () => {
+  if (!confirm('למחוק מהדפדפן את כל התמלולים שברשימה? אי אפשר לשחזר אותם.')) return;
+  try { for (const r of await listTranscripts()) if (!queueItems.some(x => x.key === r.key)) await deleteTranscript(r.key); }
+  catch { showToast('המחיקה נכשלה. נסו שוב.'); }
+  renderSaved();
+});
+renderSaved();
+try { localStorage.removeItem('transcriber-defaults'); } catch {}   // settings of earlier versions
+
+// ── How it works ────────────────────────────────────────────────────────────
+$('about-btn').addEventListener('click', () => $('about').showModal());
+$('about').addEventListener('click', e => { if (e.target === $('about') || e.target.closest('[data-close]')) $('about').close(); });
 
 // ── Bench mode (?bench=1) ───────────────────────────────────────────────────
 const benchLog = { tool: `web ${VERSION}`, userAgent: navigator.userAgent, crossOriginIsolated: self.crossOriginIsolated,
@@ -376,6 +467,6 @@ const benchLog = { tool: `web ${VERSION}`, userAgent: navigator.userAgent, cross
 capReady.then(c => { benchLog.capability = c; renderBench(); });
 function addBench(r) { benchLog.runs.push({ at: new Date().toISOString(), ...r }); renderBench(); }
 function renderBench() { if (BENCH) $('bench-log').textContent = JSON.stringify(benchLog, null, 2); }
-$('bench-save').addEventListener('click', () => saveFile(new Blob([JSON.stringify(benchLog, null, 2)], { type: 'application/json' }), 'bench.json'));
+$('bench-save').addEventListener('click', () => saveFile('bench.json', 'application/json', () => new Blob([JSON.stringify(benchLog, null, 2)])));
 
 window.__transcriber = { benchLog, queueItems: () => queueItems };   // for automated tests

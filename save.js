@@ -42,22 +42,23 @@ function download(blob, name) {
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
 
-// Call from a click. Returns the saved name, or null when the dialog was cancelled.
-export async function saveFile(blob, name) {
+// Call from a click. makeBlob() runs after the dialog, which must open right at the click.
+// Returns the saved name, or null when the dialog was cancelled.
+export async function saveFile(name, mime, makeBlob) {
   if (window.showSaveFilePicker) {
     let handle;
     try {
-      const ext = name.slice(name.lastIndexOf('.')), mime = blob.type.split(';')[0];
-      handle = await window.showSaveFilePicker({ id: 'transcripts', startIn: 'downloads', suggestedName: name, types: [{ accept: { [mime]: [ext] } }] });
+      const ext = name.slice(name.lastIndexOf('.'));
+      handle = await window.showSaveFilePicker({ id: 'transcripts', startIn: 'downloads', suggestedName: name, types: [{ accept: { [mime.split(';')[0]]: [ext] } }] });
     } catch (e) {
       if (e.name === 'AbortError') return null;
       console.warn('no save dialog, downloading instead', e);
     }
     if (handle) {   // a failure here (such as a full disk) is reported to the user
-      const w = await handle.createWritable(); await w.write(blob); await w.close();
+      const blob = await makeBlob(), w = await handle.createWritable(); await w.write(blob); await w.close();
       return handle.name;
     }
   }
-  download(blob, name);
+  download(await makeBlob(), name);
   return name;
 }

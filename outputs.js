@@ -1,5 +1,6 @@
-// Output files, in the same formats as the local tool (whisper_ui.py):
-// TXT (one segment per line), SRT and RTL DOCX (paragraphs split at pauses >= 1.5 s).
+// Output files: TXT (one segment per line), SRT (short cues, see subtitles.js)
+// and RTL DOCX (paragraphs split at pauses >= 1.5 s).
+import { buildCues } from './subtitles.js';
 
 export const FORMATS = [
   { k: 'txt',  label: 'TXT',  mime: 'text/plain;charset=utf-8' },
@@ -15,25 +16,12 @@ export function fmtTimeSrt(t) {
   return `${p(h)}:${p(m)}:${p(s)},${p(ms, 3)}`;
 }
 
-// split_segment() from whisper_ui.py: long segments are cut every max_words words.
-export function splitSegment(seg, maxWords = 20) {
-  if (!seg.words || seg.words.length <= maxWords) return [seg];
-  const out = [];
-  for (let i = 0; i < seg.words.length; i += maxWords) {
-    const w = seg.words.slice(i, i + maxWords);
-    out.push({ start: w[0].start, end: w.at(-1).end, text: w.map(x => x.word.trim()).join(' '), words: w });
-  }
-  return out;
-}
-
 export function buildTxt(segs) {
   return segs.map(s => s.text.trim()).join('\n');
 }
 
 export function buildSrt(segs) {
-  const lines = [];
-  segs.forEach((s, i) => lines.push(String(i + 1), `${fmtTimeSrt(s.start)} --> ${fmtTimeSrt(s.end)}`, s.text.trim(), ''));
-  return lines.join('\n');
+  return buildCues(segs).map((c, i) => `${i + 1}\n${fmtTimeSrt(c.start)} --> ${fmtTimeSrt(c.end)}\n${c.text}\n`).join('\n');
 }
 
 export async function buildDocx(segs, language = 'he') {
@@ -64,7 +52,8 @@ export async function buildDocx(segs, language = 'he') {
   return Packer.toBlob(doc);
 }
 
-export async function buildOutput(kind, segs, language) {
+export async function buildOutput(kind, segments, language) {
+  const segs = segments.filter(s => s.text.trim());   // a line emptied by the user is left out
   const f = FORMATS.find(x => x.k === kind);
   if (kind === 'docx') return buildDocx(segs, language);
   return new Blob([kind === 'srt' ? buildSrt(segs) : buildTxt(segs)], { type: f.mime });

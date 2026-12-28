@@ -75,3 +75,15 @@ export function collapseLines(segments) {
   }
   return out;
 }
+
+// Quiet spans of 0.3 s or more between frames f0 and f1, in seconds
+export function findPauses(energy, f0, f1, level) {
+  const out = [], sec = FRAME / SR;
+  for (let f = f0; f < f1;) {
+    if (energy[f] > level) { f++; continue; }
+    let g = f; while (g < f1 && energy[g] <= level) g++;
+    if (g - f >= 3) out.push([f * sec, g * sec]);
+    f = g;
+  }
+  return out;
+}

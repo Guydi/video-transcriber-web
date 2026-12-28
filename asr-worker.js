@@ -8,7 +8,7 @@
 //               {type:'progress', id, end, duration, text} {type:'done', id, segments, stats}
 //               {type:'error', id, error}
 import { pipeline, env } from './vendor/transformers/transformers.min.js';
-import { SR, FRAME, frameEnergy, nextCut, speechLevel, collapseRepeats, collapseLines } from './speech.js';
+import { SR, FRAME, frameEnergy, nextCut, speechLevel, findPauses, collapseRepeats, collapseLines } from './speech.js';
 
 env.allowLocalModels = false;
 env.useBrowserCache = true;
@@ -62,19 +62,8 @@ function toFloat(pcm, a, b) {
 }
 
 // ── Building segments from model output ────────────────────────────────────
-function wordsFromSegment(text, s, e) {
-  const toks = text.trim().split(/\s+/).filter(Boolean);
-  const len = toks.reduce((a, t) => a + t.length, 0) || 1;
-  let t = s; const out = [];
-  for (const tok of toks) {
-    const d = (e - s) * tok.length / len;
-    out.push({ start: t, end: t + d, word: tok }); t += d;
-  }
-  return out;
-}
-
 // One window of up to 30 s -> segments with absolute times. Whisper's own
-// segment timestamps are used; word times are estimated inside each segment.
+// segment timestamps are used.
 async function runWindow(audio, language, offset, winEnd) {
   const r = await asr(audio, { language, task: 'transcribe', return_timestamps: true });
   return (r.chunks || []).map(c => {
@@ -88,8 +77,9 @@ async function transcribe({ id, pcm, language }) {
   cancelled = false;
   const total = pcm.length, duration = total / SR;
   const energy = frameEnergy(pcm);
-  const stats = { windows: 0, skipped: 0, inferMs: [], wordTimestamps: 'estimated', threads: env.backends.onnx.wasm.numThreads || 1 };
+  const stats = { windows: 0, skipped: 0, inferMs: [], threads: env.backends.onnx.wasm.numThreads || 1 };
   let segments = [];
+  const pauses = [];   // of 0.3 s or more; they help to time the cuts in long subtitles
   const t0 = performance.now();
   for (let pos = 0; pos < total;) {
     if (cancelled) return post({ type: 'error', id, error: 'בוטל' });
@@ -101,6 +91,7 @@ async function transcribe({ id, pcm, language }) {
       stats.skipped++;   // silence: not sent to the model, and its time still counts
     } else {
       const ti = performance.now();
+      pauses.push(...findPauses(energy, Math.floor(pos / FRAME), Math.floor(end / FRAME), level));
       const segs = await runWindow(toFloat(pcm, pos, end), language, a, b);
       stats.inferMs.push(Math.round(performance.now() - ti)); stats.windows++;
       segments.push(...segs); lastText = segs.map(s => s.text).join(' ');
@@ -109,11 +100,9 @@ async function transcribe({ id, pcm, language }) {
     post({ type: 'progress', id, end: b, duration, text: lastText });
   }
 
-  // Final segments, each with (estimated) word times
-  segments = segments.map(s => ({ ...s, words: wordsFromSegment(s.text, s.start, s.end) }));
-  segments = segments.map(s => ({ ...s, words: collapseRepeats(s.words) })).filter(s => s.words.length);
-  for (const s of segments) s.text = s.words.map(w => w.word).join(' ');
-  segments = collapseLines(segments);
+  // The model stuck on a phrase: keep one copy of it
+  for (const s of segments) s.text = collapseRepeats(s.text.split(/\s+/).filter(Boolean).map(word => ({ word }))).map(w => w.word).join(' ');
+  segments = collapseLines(segments).map(s => ({ ...s, pauses: pauses.filter(([a, b]) => a > s.start && b < s.end) }));
   stats.totalMs = Math.round(performance.now() - t0);
   post({ type: 'done', id, segments, duration, stats });
 }

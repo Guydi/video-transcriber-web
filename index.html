@@ -13,7 +13,7 @@
   <div class="w">
     <span class="wordmark" id="wordmark"></span>
     <img id="logo" alt="" hidden>
-    <span class="device" id="device-line" aria-live="polite"></span>
+    <button class="lnk about-btn" id="about-btn" type="button">איך זה עובד?</button>
   </div>
 </header>
 
@@ -21,36 +21,28 @@
   <h1 class="page-title" id="app-name"></h1>
   <p class="page-sub" id="app-sub"></p>
 
-  <div class="notice" id="privacy">
-    <strong>הקבצים נשארים במחשב.</strong> התמלול מתבצע בתוך הדפדפן ושום קובץ לא נשלח לשרת.
-    החיבור לאינטרנט משמש רק להורדת מודל התמלול, פעם אחת לכל שפה.
-    לכרטיס המסך ולמעבד יש גרסאות שונות של המודל, ולכן מעבר ביניהם דורש הורדה נוספת, גם היא חד-פעמית.
-  </div>
   <div class="notice warn" id="cap-warning" hidden></div>
 
-  <section aria-labelledby="settings-title">
-    <h2 class="section-title" id="settings-title">שפת התמלול</h2>
-    <p class="hint" style="margin:-8px 0 20px">בחרו את השפה לפני הוספת הקבצים. אפשר לשנות אותה לכל קובץ בנפרד, כל עוד הוא ממתין בתור.</p>
-    <div class="chs" id="lang" role="radiogroup" aria-labelledby="settings-title"></div>
-    <div class="notice warn apply-notice" id="apply-notice" hidden>
-      <span id="apply-text"></span>
-      <button class="btn mini" id="apply-btn" type="button">שינוי לשפה שנבחרה</button>
-    </div>
-  </section>
-
-  <section aria-labelledby="queue-title">
-    <h2 class="section-title" id="queue-title">תור תמלול</h2>
-    <div class="toolbar">
-      <button class="btn" id="start-btn" type="button" disabled>התחלת התמלול</button>
-      <button class="btn l" id="add-btn" type="button">הוספת קבצים</button>
-      <button class="btn l danger" id="stop-btn" type="button" disabled>עצירה</button>
-      <input type="file" id="file-input" multiple hidden
-        accept="video/*,audio/*,.mkv,.mov,.mp4,.m4v,.webm,.avi,.wmv,.flv,.mpg,.mpeg,.ts,.mp3,.wav,.m4a,.aac,.ogg,.opus,.flac,.wma">
-    </div>
+  <section aria-label="קבצים לתמלול">
     <div class="drop" id="drop" role="button" tabindex="0">
-      <div><strong>גררו לכאן קבצי וידאו או אודיו</strong>או לחצו כאן כדי לבחור קבצים</div>
+      <div><strong>גררו לכאן קובצי וידאו או אודיו</strong>או לחצו כאן כדי לבחור קבצים</div>
+    </div>
+    <input type="file" id="file-input" multiple hidden
+      accept="video/*,audio/*,.mkv,.mov,.mp4,.m4v,.webm,.avi,.wmv,.flv,.mpg,.mpeg,.ts,.mp3,.wav,.m4a,.aac,.ogg,.opus,.flac,.wma">
+    <div class="toolbar">
+      <button class="btn" id="start-btn" type="button" hidden>התחלת התמלול</button>
+      <button class="btn l danger" id="stop-btn" type="button" hidden>עצירה</button>
+      <span class="hint" id="download-note" hidden></span>
+      <button class="btn" id="zip-btn" type="button" hidden></button>
+      <span class="hint" id="zip-text" role="status" hidden></span>
     </div>
     <div class="queue" id="queue-list"></div>
+    <details class="saved" id="saved" hidden>
+      <summary>תמלולים קודמים בדפדפן הזה (<span id="saved-count"></span>)</summary>
+      <p class="hint">נשמר רק הטקסט, רק בדפדפן הזה, ונמחק אחרי 30 יום. במחשב משותף, מחקו בסיום.</p>
+      <div id="saved-list"></div>
+      <button class="lnk" type="button" id="saved-clear">מחיקת כולם</button>
+    </details>
   </section>
 
   <section class="bench" id="bench" hidden aria-labelledby="bench-title">
@@ -67,6 +59,33 @@
   <span id="credit"></span>
   <span><a id="help-link" hidden></a> <span id="version"></span></span>
 </footer>
+
+<dialog id="about" aria-labelledby="about-title">
+  <div class="about">
+    <div class="about-head">
+      <h2 id="about-title">איך זה עובד?</h2>
+      <button class="q-x" type="button" data-close aria-label="סגירה">✕</button>
+    </div>
+    <ol>
+      <li>מוסיפים קובצי וידאו או אודיו, ובוחרים לכל קובץ עברית או אנגלית.</li>
+      <li>לוחצים על "התחלת התמלול". הדפדפן מחלץ את השמע ומתמלל אותו במחשב שלכם, קובץ אחרי קובץ.</li>
+      <li>בסיום אפשר לתקן את הטקסט מול הסרטון, ולהוריד טקסט (TXT), כתוביות (SRT) או מסמך Word&nbsp;(DOCX).</li>
+    </ol>
+    <h3>המודלים</h3>
+    <p>עברית: ‏<bdi>ivrit.ai whisper-large-v3-turbo</bdi>, מודל שאומן על עברית. אנגלית: ‏<bdi>OpenAI whisper-large-v3-turbo</bdi>.</p>
+    <p>בשימוש הראשון בכל שפה יורד המודל שלה לדפדפן: כ-1.6GB כשעובדים עם כרטיס מסך, וכ-1.1GB כשעובדים עם המעבד. אלה גרסאות שונות, ולכן מעבר ביניהן דורש הורדה נוספת. בפעמים הבאות המודל נטען מהמחשב.</p>
+    <h3>מה נשאר במחשב</h3>
+    <p>הכול. הקבצים והתמלולים לא נשלחים לשום מקום, והאינטרנט משמש רק לטעינת הדף ולהורדת המודל. טקסט התמלול נשמר בדפדפן הזה ל-30 יום, כדי שלא יאבד אם הדף נסגר. הסרטון עצמו לא נשמר. במחשב משותף, מחקו את התמלולים בסיום.</p>
+    <h3>כדאי לדעת</h3>
+    <ul>
+      <li>יש לעבור על התמלול לפני שמשתמשים בו. המודל טועה לפעמים, בעיקר בשמות, במונחים מקצועיים ובשמע לא ברור.</li>
+      <li>השאירו את הדף פתוח עד סוף התמלול.</li>
+      <li>כרטיס המסך מאיץ מאוד את התמלול. בלעדיו, התמלול עלול להימשך יותר מאורך הקובץ.</li>
+      <li>מומלץ לעבוד במחשב, בדפדפן Chrome או Edge.</li>
+    </ul>
+    <p class="hint">במחשב הזה התמלול ירוץ על: <span id="device-line"></span></p>
+  </div>
+</dialog>
 <div class="toast" id="toast" role="status"></div>
 
 <script type="module" src="app.js"></script>
